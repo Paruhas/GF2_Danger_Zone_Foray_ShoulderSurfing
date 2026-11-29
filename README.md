@@ -1,10 +1,55 @@
-# 模组简介
+# GF2 Danger Zone Foray — Shoulder Surfing Mod (English Fork)
+
+English-localized fork of [Kesunorin/GF2_Danger_Zone_Foray_ShoulderSurfing](https://github.com/Kesunorin/GF2_Danger_Zone_Foray_ShoulderSurfing), adding an over-the-shoulder third-person camera for *Girls' Frontline 2: Exilium* ("Danger Zone Foray" / 危区探遗).
+
+## Fork Additions
+- Full **English F10 Settings UI** (`Camera`, `Aiming`, `Controls` tabs)
+- Custom game path configuration via `.env` (supports Bilibili CN client and multi-client setups alongside Steam/Global)
+- Antivirus/file-lock hardening (`GF2Loader.exe` + `Run-GameAndMod.cmd`)
+
+## Quick Start (GitHub Releases — No Compiler Needed)
+1. Download the latest `GF2ShoulderSurfing-v*-EN.zip` from the **Releases** page and extract it.
+2. *(Optional)* If your game is installed in a custom location (such as Bilibili client), copy `.env.example` to `.env` and set `GF2_GAME_EXE` to your `GF2_Exilium.exe` path.
+3. Run **`Run-GameAndMod.cmd`** (launches game + attaches mod), **or** open the game yourself and run **`Attach-Mod.cmd`**.
+   - If Windows Defender flags `GF2Loader.exe` or `build/GF2ShoulderSurfing*.dll` as a false positive, exclude the extracted folder.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `F7` | Toggle default camera / over-the-shoulder view |
+| `F6` | Swap left / right shoulder |
+| `F8` | Capture / release mouse cursor |
+| `F9` | Reload `.ini` configuration |
+| `F10` | Open / close Settings Panel (`Esc` to close) |
+
+## Build From Source
+Requires MSVC x64, C++17, and Windows SDK (either via an **x64 Visual Studio Developer PowerShell**, or by setting `MSVC_ROOT` and `SDK_ROOT` in `.env` — see `.env.example`):
+
+```powershell
+.\Build.ps1
+```
+
+To package a portable `.zip` for GitHub Releases:
+
+```powershell
+.\Package-Release.ps1
+```
+
+## Disclaimer
+1. **Account Ban Risk:** This mod uses MinHook runtime function hooking and DLL injection. Using it may violate the game's Terms of Service and can result in warnings, restrictions, or permanent account bans. Do **not** test or use on a primary account.
+2. **No Warranty:** Compatibility across game updates or system configurations is not guaranteed.
+3. **Liability:** Use at your own risk; neither the upstream author nor fork maintainer is responsible for any loss or damage.
+
+---
+
+# 模组简介（原版说明）
 
 为少女前线2：追放的「危区探遗」提供第三人称越肩视角，兼容原生射击、开镜、方向回避、快捷栏投掷及界面。
 
 ## 使用
 
-运行Start-GameAndMod.cmd
+运行 `Run-GameAndMod.cmd`（或启动游戏后运行 `Attach-Mod.cmd`）
 
 ## 操作与功能
 
@@ -26,7 +71,7 @@
 
 ## 源码构建
 
-需要 MSVC x64、C++17 和 Windows SDK。在 x64 Visual Studio 开发者 PowerShell 中运行：
+需要 MSVC x64、C++17 和 Windows SDK。在 x64 Visual Studio 开发者 PowerShell 中运行（或在 `.env` 中配置 `MSVC_ROOT` 与 `SDK_ROOT`）：
 
 ```powershell
 .\Build.ps1
