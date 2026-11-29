@@ -1,15 +1,26 @@
 ﻿param([int]$GamePid = 0)
 $ErrorActionPreference = 'Stop'
 $buildDir = Join-Path $PSScriptRoot 'build'
-$loader = Join-Path $buildDir 'GF2Attach.exe'
-. (Join-Path $PSScriptRoot 'Start-GameAndMod.ps1')
+$helperScript = Join-Path $PSScriptRoot 'Run-GameAndMod.ps1'
+if (!(Test-Path -LiteralPath $helperScript)) { $helperScript = Join-Path $PSScriptRoot 'Start-GameAndMod.ps1' }
+. $helperScript
 $release = Get-ModRelease
+$loader = Join-Path $buildDir $release.Loader
 $dll = Join-Path $buildDir $release.Dll
 if (!(Test-Path -LiteralPath $loader) -or !(Test-Path -LiteralPath $dll)) { throw 'Run Build.ps1 first.' }
 $gameProcesses = @(Get-Process -Name GF2_Exilium -ErrorAction Stop)
 if ($GamePid -eq 0) {
-    if ($gameProcesses.Count -ne 1) { throw 'Multiple games running. Specify -GamePid.' }
-    $GamePid = $gameProcesses[0].Id
+    $installed = try { Get-InstalledGameExecutable } catch { $null }
+    if ($installed) {
+        $matching = @($gameProcesses | Where-Object {
+            try { [string]::Equals($_.Path, $installed, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+        })
+        if ($matching.Count -eq 1) { $GamePid = $matching[0].Id }
+    }
+    if ($GamePid -eq 0) {
+        if ($gameProcesses.Count -ne 1) { throw 'Multiple games running. Specify -GamePid.' }
+        $GamePid = $gameProcesses[0].Id
+    }
 }
 $selectedGame = $gameProcesses | Where-Object Id -EQ $GamePid
 if (!$selectedGame) { throw 'The specified PID is not a GF2_Exilium process.' }

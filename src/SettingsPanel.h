@@ -36,40 +36,40 @@ struct Field {
     float lo{}, hi{};
 };
 inline const Field fields[] = {
-    {L"Camera", L"Distance", L"相机后退距离", L"3.2", Kind::Number, .5f, 10},
-    {L"Camera", L"Height", L"相机锚点高度", L"1.55", Kind::Number, .2f, 4},
-    {L"Camera", L"ShoulderOffset", L"肩位偏移", L"0.65", Kind::Number, 0, 2},
-    {L"Camera", L"FOV", L"普通视野角", L"70", Kind::Number, 25, 110},
-    {L"Camera", L"ADSFOV", L"固定开镜视野（回退值）", L"50", Kind::Number, 15, 100},
-    {L"Camera", L"Sensitivity", L"普通鼠标灵敏度", L"0.16", Kind::Number, .01f, 2},
-    {L"Camera", L"ADSSensitivity", L"开镜基础灵敏度", L"0.16", Kind::Number, .01f, 2},
-    {L"Camera", L"RenderDistance", L"远裁剪距离（0 沿用）", L"0", Kind::Number, 0, 5000},
-    {L"Camera", L"StreamingDistanceMultiplier", L"建筑加载范围倍率（0 沿用）", L"0", Kind::Number, 0, 8},
-    {L"Camera", L"MinPitch", L"抬头角度下限", L"-45", Kind::Number, -80, 0},
-    {L"Camera", L"MaxPitch", L"低头角度上限", L"65", Kind::Number, 1, 80},
-    {L"Camera", L"Smoothing", L"相机位置平滑速度", L"16", Kind::Number, 0, 50},
-    {L"Camera", L"CollisionRadius", L"相机碰撞半径", L"0.18", Kind::Number, .05f, .5f},
-    {L"Camera", L"InvertY", L"反转鼠标 Y 轴", L"0", Kind::Check},
-    {L"Camera", L"Collision", L"相机碰撞", L"1", Kind::Check},
-    {L"Gameplay", L"CenterAim", L"屏幕中心瞄准", L"1", Kind::Check},
-    {L"Gameplay", L"TurnCharacter", L"角色水平转向", L"1", Kind::Check},
-    {L"Input", L"AutoReleaseUI", L"游戏界面自动释放鼠标", L"1", Kind::Check},
-    {L"Input", L"AutoResumeUI", L"菜单 / 切回游戏自动捕获", L"1", Kind::Check},
-    {L"Keys", L"ToggleCamera", L"视角开关", L"F7", Kind::Key},
-    {L"Keys", L"SwapShoulder", L"左右肩切换", L"F6", Kind::Key},
-    {L"Keys", L"CaptureMouse", L"鼠标捕获 / 释放", L"F8", Kind::Key},
-    {L"Keys", L"ReloadConfig", L"重新读取配置", L"F9", Kind::Key},
-    {L"Keys", L"SettingsPanel", L"打开设置面板", L"F10", Kind::Key},
-    {L"Keys", L"LeftShoulder", L"直接切换左肩", L"NONE", Kind::Key},
-    {L"Keys", L"RightShoulder", L"直接切换右肩", L"NONE", Kind::Key},
-    {L"Camera", L"AutoOpticMagnification", L"自动倍率（已核对瞄具）", L"1", Kind::Check},
-    {L"Camera", L"LinearADSZoom", L"开镜放大随瞄准进度", L"1", Kind::Check},
-    {L"Camera", L"RenderGeometryCollision", L"静态墙面补充碰撞", L"1", Kind::Check},
-    {L"Gameplay", L"UseGameADS", L"跟随游戏开镜状态", L"1", Kind::Check},
-    {L"Camera", L"UseGameSensitivity", L"联动原生准星灵敏度", L"1", Kind::Check},
-    {L"Camera", L"SensitivityMultiplier", L"普通灵敏度系数", L"1", Kind::Number, .1f, 5},
-    {L"Camera", L"ADSSensitivityMultiplier", L"开镜灵敏度系数", L"1", Kind::Number, .1f, 5},
-    {L"Diagnostics", L"DebugLogging", L"详细诊断日志（Debug）", L"0", Kind::Check},
+    {L"Camera", L"Distance", L"Camera Distance", L"3.2", Kind::Number, .5f, 10},
+    {L"Camera", L"Height", L"Camera Height", L"1.55", Kind::Number, .2f, 4},
+    {L"Camera", L"ShoulderOffset", L"Shoulder Offset", L"0.65", Kind::Number, 0, 2},
+    {L"Camera", L"FOV", L"Normal FOV", L"70", Kind::Number, 25, 110},
+    {L"Camera", L"ADSFOV", L"ADS FOV (Fallback)", L"50", Kind::Number, 15, 100},
+    {L"Camera", L"Sensitivity", L"Normal Sensitivity", L"0.16", Kind::Number, .01f, 2},
+    {L"Camera", L"ADSSensitivity", L"ADS Base Sensitivity", L"0.16", Kind::Number, .01f, 2},
+    {L"Camera", L"RenderDistance", L"Render Dist (0=Default)", L"0", Kind::Number, 0, 5000},
+    {L"Camera", L"StreamingDistanceMultiplier", L"Building Stream Mult (0=Def)", L"0", Kind::Number, 0, 8},
+    {L"Camera", L"MinPitch", L"Min Pitch (Look Up)", L"-45", Kind::Number, -80, 0},
+    {L"Camera", L"MaxPitch", L"Max Pitch (Look Down)", L"65", Kind::Number, 1, 80},
+    {L"Camera", L"Smoothing", L"Camera Smoothing", L"16", Kind::Number, 0, 50},
+    {L"Camera", L"CollisionRadius", L"Collision Radius", L"0.18", Kind::Number, .05f, .5f},
+    {L"Camera", L"InvertY", L"Invert Mouse Y-Axis", L"0", Kind::Check},
+    {L"Camera", L"Collision", L"Camera Collision", L"1", Kind::Check},
+    {L"Gameplay", L"CenterAim", L"Screen Center Aiming", L"1", Kind::Check},
+    {L"Gameplay", L"TurnCharacter", L"Turn Character with Camera", L"1", Kind::Check},
+    {L"Input", L"AutoReleaseUI", L"Auto Release Cursor on UI", L"1", Kind::Check},
+    {L"Input", L"AutoResumeUI", L"Auto Capture on Return", L"1", Kind::Check},
+    {L"Keys", L"ToggleCamera", L"Toggle Camera Key", L"F7", Kind::Key},
+    {L"Keys", L"SwapShoulder", L"Swap Shoulder Key", L"F6", Kind::Key},
+    {L"Keys", L"CaptureMouse", L"Capture / Release Mouse", L"F8", Kind::Key},
+    {L"Keys", L"ReloadConfig", L"Reload Config Key", L"F9", Kind::Key},
+    {L"Keys", L"SettingsPanel", L"Settings Panel Key", L"F10", Kind::Key},
+    {L"Keys", L"LeftShoulder", L"Direct Left Shoulder Key", L"NONE", Kind::Key},
+    {L"Keys", L"RightShoulder", L"Direct Right Shoulder Key", L"NONE", Kind::Key},
+    {L"Camera", L"AutoOpticMagnification", L"Auto Optic Zoom (Scopes)", L"1", Kind::Check},
+    {L"Camera", L"LinearADSZoom", L"Linear ADS Zoom Animation", L"1", Kind::Check},
+    {L"Camera", L"RenderGeometryCollision", L"Static Wall Collision", L"1", Kind::Check},
+    {L"Gameplay", L"UseGameADS", L"Follow Game ADS State", L"1", Kind::Check},
+    {L"Camera", L"UseGameSensitivity", L"Link Game Crosshair Sens", L"1", Kind::Check},
+    {L"Camera", L"SensitivityMultiplier", L"Normal Sens Multiplier", L"1", Kind::Number, .1f, 5},
+    {L"Camera", L"ADSSensitivityMultiplier", L"ADS Sens Multiplier", L"1", Kind::Number, .1f, 5},
+    {L"Diagnostics", L"DebugLogging", L"Debug Logging", L"0", Kind::Check},
 };
 enum class Page { Camera, Aim, Input };
 inline Page fieldPage(const Field &field) {
@@ -140,8 +140,8 @@ inline void fill(bool defaults) {
             SetWindowTextW(editors[i], value.c_str());
     }
     recording = -1;
-    SetWindowTextW(status, defaults ? L"默认值已填入；点击“保存并应用”才会写入。"
-                                    : L"单键可录入或输入名称；NONE 禁用。Esc 始终释放鼠标。");
+    SetWindowTextW(status, defaults ? L"Defaults filled. Click 'Save & Apply' to write to config."
+                                    : L"Bind keys or type key name; NONE disables. Esc always releases cursor.");
 }
 inline bool save() {
     std::vector<std::wstring> values;
@@ -178,14 +178,14 @@ inline bool save() {
             wchar_t message[256];
             if (field.kind == Kind::Number) {
                 if (!wcscmp(field.key, L"RenderDistance"))
-                    swprintf_s(message, L"请检查 %ls：须为 0 或 25 到 5000。", field.label);
+                    swprintf_s(message, L"Check %ls: Must be 0 or 25 to 5000.", field.label);
                 else if (!wcscmp(field.key, L"StreamingDistanceMultiplier"))
-                    swprintf_s(message, L"请检查 %ls：须为 0 或 1 到 8。", field.label);
+                    swprintf_s(message, L"Check %ls: Must be 0 or 1 to 8.", field.label);
                 else
-                    swprintf_s(message, L"请检查 %ls：范围 %g 到 %g。", field.label,
+                    swprintf_s(message, L"Check %ls: Range %g to %g.", field.label,
                                static_cast<double>(field.lo), static_cast<double>(field.hi));
             } else
-                swprintf_s(message, L"请检查 %ls：须为有效单键或 NONE，不能使用 Esc 或与其他快捷键冲突。",
+                swprintf_s(message, L"Check %ls: Must be a valid single key or NONE; cannot use Esc or conflict.",
                            field.label);
             showPage(fieldPage(field));
             SetWindowTextW(status, message);
@@ -222,13 +222,13 @@ inline bool save() {
     }
     if (!success) {
         wchar_t message[128];
-        swprintf_s(message, L"保存失败（Windows 错误 %lu）。原配置尚未替换。", error);
+        swprintf_s(message, L"Save failed (Windows error %lu). Config not modified.", error);
         SetWindowTextW(status, message);
         return false;
     }
     if (reloadRequest)
         reloadRequest();
-    SetWindowTextW(status, L"已保存并应用；开启自动捕获时，关闭面板返回肩视角会自动恢复。");
+    SetWindowTextW(status, L"Saved and applied. Closing panel will restore camera capture.");
     return true;
 }
 inline void hide() {
@@ -259,8 +259,8 @@ inline LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPA
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         font = CreateFontW(-scale(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
-                           L"Microsoft YaHei UI");
-        const wchar_t *pageNames[] = {L"相机", L"瞄准", L"操作"};
+                           L"Segoe UI");
+        const wchar_t *pageNames[] = {L"Camera", L"Aiming", L"Controls"};
         size_t counts[3]{}, rows[3]{};
         for (const auto &field : fields)
             ++counts[static_cast<int>(fieldPage(field))];
@@ -268,7 +268,7 @@ inline LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPA
             pageButtons[i] =
                 control(window, L"BUTTON", pageNames[i], BS_RADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP,
                         20 + i * 132, 16, 120, 32, 10 + i);
-        control(window, L"STATIC", L"切换页面保留未保存修改；保存会应用所有页面。", 0, 20, 58, 752, 24);
+        control(window, L"STATIC", L"Switching tabs keeps changes. Click 'Save & Apply' to save all pages.", 0, 20, 58, 752, 24);
         for (size_t i = 0; i < std::size(fields); i++) {
             const auto &field = fields[i];
             int page = static_cast<int>(fieldPage(field));
@@ -283,17 +283,17 @@ inline LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPA
                 x + 200, y, field.kind == Kind::Key ? 100 : 152, 25, 100 + static_cast<int>(i));
             editors.push_back(editor);
             recordButtons.push_back(field.kind == Kind::Key
-                                        ? control(window, L"BUTTON", L"录入", WS_TABSTOP, x + 306, y, 46, 25,
+                                        ? control(window, L"BUTTON", L"Bind", WS_TABSTOP, x + 306, y, 46, 25,
                                                   200 + static_cast<int>(i))
                                         : nullptr);
         }
         status = control(window, L"STATIC", L"", 0, 20, 366, 752, 24);
         streamingStatus = control(window, L"STATIC", L"", 0, 20, 396, 752, 24);
         SetTimer(window, 1, 250, nullptr);
-        control(window, L"BUTTON", L"保存并应用", WS_TABSTOP | BS_DEFPUSHBUTTON, 20, 426, 140, 32, 1);
-        control(window, L"BUTTON", L"恢复默认（待保存）", WS_TABSTOP, 176, 426, 180, 32, 2);
-        control(window, L"BUTTON", L"重新读取文件", WS_TABSTOP, 372, 426, 150, 32, 3);
-        control(window, L"BUTTON", L"关闭", WS_TABSTOP, 648, 426, 124, 32, 4);
+        control(window, L"BUTTON", L"Save & Apply", WS_TABSTOP | BS_DEFPUSHBUTTON, 20, 426, 140, 32, 1);
+        control(window, L"BUTTON", L"Restore Defaults", WS_TABSTOP, 176, 426, 180, 32, 2);
+        control(window, L"BUTTON", L"Reload File", WS_TABSTOP, 372, 426, 150, 32, 3);
+        control(window, L"BUTTON", L"Close", WS_TABSTOP, 648, 426, 124, 32, 4);
         showPage(Page::Camera);
         return 0;
     }
@@ -311,18 +311,18 @@ inline LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPA
         wchar_t text[256];
         switch (streamingState.load()) {
         case 1:
-            wcscpy_s(text, L"建筑范围：等待肩视角和当前场景加载器。");
+            wcscpy_s(text, L"Building Stream: Waiting for camera and scene loader.");
             break;
         case 2:
-            swprintf_s(text, L"建筑范围已应用：近圈 %.0f，预载 %.0f；已请求原生刷新，按原生预算分批加载。",
+            swprintf_s(text, L"Building Stream applied: Near %.0f, Preload %.0f; native refresh queued.",
                        static_cast<double>(streamingNear.load()),
                        static_cast<double>(streamingPreload.load()));
             break;
         case 3:
-            wcscpy_s(text, L"建筑范围未应用：绑定或配置检查失败；详情见本版本日志。");
+            wcscpy_s(text, L"Building Stream not applied: Validation failed; see log.");
             break;
         default:
-            wcscpy_s(text, L"建筑范围：沿用游戏原值。");
+            wcscpy_s(text, L"Building Stream: Using game defaults.");
             break;
         }
         SetWindowTextW(streamingStatus, text);
@@ -342,10 +342,10 @@ inline LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPA
             hide();
         else if (id >= 10 && id <= 12) {
             showPage(static_cast<Page>(id - 10));
-            SetWindowTextW(status, L"切换页面保留修改；点击保存并应用写入所有页面。");
+            SetWindowTextW(status, L"Tab switched. Click 'Save & Apply' to save all pages.");
         } else if (id >= 200 && id < 200 + static_cast<int>(std::size(fields))) {
             recording = id - 200;
-            SetWindowTextW(status, L"请按一个键进行录入；Esc 取消录入。组合键暂不支持。");
+            SetWindowTextW(status, L"Press a key to bind; Esc cancels. Key combinations not supported.");
             SetFocus(window);
         }
         return 0;
@@ -359,7 +359,7 @@ inline LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPA
                 SetWindowTextW(editors[static_cast<size_t>(recording)], text);
             }
             recording = -1;
-            SetWindowTextW(status, L"录入结束；点击“保存并应用”生效。");
+            SetWindowTextW(status, L"Key recorded. Click 'Save & Apply' to take effect.");
             return 0;
         }
         if (wParam == VK_ESCAPE || (toggleKey.load() && wParam == static_cast<WPARAM>(toggleKey.load()))) {
@@ -403,7 +403,7 @@ inline DWORD WINAPI uiThread(void *) {
         return 0;
     }
     auto window = CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_TOOLWINDOW, wc.lpszClassName,
-                                  L"危区探遗 — 越肩模组设置", WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                                  L"Danger Zone Foray — Shoulder Surfing Mod Settings", WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                                   CW_USEDEFAULT, CW_USEDEFAULT, 820, 670, owner, nullptr, module, nullptr);
     if (!window) {
         opening = false;
