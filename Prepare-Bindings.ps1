@@ -36,7 +36,8 @@ function Invoke-BindingCollector($Game, [string]$Build, [string]$Run, [datetime]
     if (@($Game.Modules | Where-Object ModuleName -eq 'GF2BindingDump.dll').Count) {
         throw '元数据采集器仍在运行，请等待它完成后重试。'
     }
-    Invoke-BindingCollectorLoad (Join-Path $Build 'GF2Attach.exe') $dll $Game.Id | ForEach-Object { Write-Host ([string]$_) }
+    $loaderName = if (Get-Command Get-ModRelease -ErrorAction SilentlyContinue) { (Get-ModRelease).Loader } else { 'GF2Attach.exe' }
+    Invoke-BindingCollectorLoad (Join-Path $Build $loaderName) $dll $Game.Id | ForEach-Object { Write-Host ([string]$_) }
     $metadata = Join-Path $collectorDir "metadata-$($Game.Id).json"
     do {
         $Game.Refresh()
@@ -69,7 +70,8 @@ function Publish-BindingProfile([string]$Generated, [string]$Target, [string]$Ru
 function Prepare-ModBindings($Game, [string]$Build, [datetime]$Deadline) {
     $matcher = Join-Path $Build 'matcher/GF2BindingMatcher.exe'
     $baseline = Join-Path $Build 'matcher/baseline.json'
-    foreach ($path in @($matcher, $baseline, (Join-Path $Build 'GF2BindingDump.dll'), (Join-Path $Build 'GF2Attach.exe'))) {
+    $loaderName = if (Get-Command Get-ModRelease -ErrorAction SilentlyContinue) { (Get-ModRelease).Loader } else { 'GF2Attach.exe' }
+    foreach ($path in @($matcher, $baseline, (Join-Path $Build 'GF2BindingDump.dll'), (Join-Path $Build $loaderName))) {
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "缺少自动匹配组件，请解压完整发布包：$path" }
     }
     $birth = $Game.StartTime.ToUniversalTime().ToFileTimeUtc()
