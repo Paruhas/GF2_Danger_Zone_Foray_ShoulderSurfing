@@ -1,9 +1,13 @@
-param([int]$TimeoutSeconds = 180, [switch]$WaitOnFailure)
+﻿param([int]$TimeoutSeconds = 180, [switch]$WaitOnFailure)
 $ErrorActionPreference = 'Stop'
 
 # Shared by the launcher, manual attach, build and package scripts.
 function Get-ModRelease {
-    return [pscustomobject]@{ Version = '0.57.0'; Dll = 'GF2ShoulderSurfingV57.dll' }
+    $loader = 'GF2Loader.exe'
+    if (!(Test-Path -LiteralPath (Join-Path (Join-Path $PSScriptRoot 'build') $loader)) -and (Test-Path -LiteralPath (Join-Path (Join-Path $PSScriptRoot 'build') 'GF2Attach.exe'))) {
+        $loader = 'GF2Attach.exe'
+    }
+    return [pscustomobject]@{ Version = '0.57.0'; Dll = 'GF2ShoulderSurfingV57.dll'; Loader = $loader }
 }
 
 function Write-LauncherLog([string]$Message) {
@@ -18,24 +22,54 @@ function Write-LauncherLog([string]$Message) {
     Write-Host $Message
 }
 
+function Import-LocalEnv([string]$Path = (Join-Path $PSScriptRoot '.env')) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    foreach ($rawLine in Get-Content -LiteralPath $Path -Encoding UTF8) {
+        $line = $rawLine.Trim()
+        if (!$line -or $line.StartsWith('#')) { continue }
+        $sep = $line.IndexOf('=')
+        if ($sep -lt 1) { continue }
+        $key = $line.Substring(0, $sep).Trim()
+        $val = $line.Substring($sep + 1).Trim().Trim('"').Trim("'")
+        if ($key -and [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($key, 'Process'))) {
+            [Environment]::SetEnvironmentVariable($key, $val, 'Process')
+        }
+    }
+}
+
 function Get-InstalledGameExecutable {
-    $key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\GF2Exilium'
-    $value = (Get-ItemProperty -LiteralPath $key -Name InstPath -ErrorAction Stop).InstPath
-    if ([string]::IsNullOrWhiteSpace($value)) { throw '注册表 InstPath 为空。' }
-    $installRoot = [IO.Path]::GetFullPath(([string]$value).Trim().Trim('"'))
-    $executable = Join-Path $installRoot 'GF2 Game/GF2_Exilium.exe'
-    if (!(Test-Path -LiteralPath $executable -PathType Leaf)) { throw "找不到游戏：$executable" }
-    return $executable
+    Import-LocalEnv
+    if (![string]::IsNullOrWhiteSpace($env:GF2_GAME_EXE)) {
+        $configured = $env:GF2_GAME_EXE.Trim().Trim('"')
+        if (Test-Path -LiteralPath $configured -PathType Leaf) { return $configured }
+        throw "GF2_GAME_EXE in .env does not exist: $configured"
+    }
+    try {
+        $key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\GF2Exilium'
+        $value = (Get-ItemProperty -LiteralPath $key -Name InstPath -ErrorAction Stop).InstPath
+        if (![string]::IsNullOrWhiteSpace($value)) {
+            $installRoot = [IO.Path]::GetFullPath(([string]$value).Trim().Trim('"'))
+            $executable = Join-Path $installRoot 'GF2 Game/GF2_Exilium.exe'
+            if (Test-Path -LiteralPath $executable -PathType Leaf) { return $executable }
+        }
+    } catch {}
+    $candidates = @(
+        'C:\Program Files\bilibili Game\GF2_Exilium\Games\GF2_Exilium.exe',
+        'D:\Program Files\bilibili Game\GF2_Exilium\Games\GF2_Exilium.exe'
+    )
+    foreach ($cand in $candidates) {
+        if (Test-Path -LiteralPath $cand -PathType Leaf) { return $cand }
+    }
+    throw 'Game not found (GF2_Exilium.exe). Copy .env.example to .env and set GF2_GAME_EXE, or launch the game manually and run Attach-Mod.cmd.'
 }
 
 function Get-TargetGame([string]$Executable) {
-    $allGames = @(Get-Process -Name GF2_Exilium -ErrorAction SilentlyContinue)
-    if ($allGames.Count -gt 1) { throw '检测到多个游戏进程，请只保留一个。' }
-    if (!$allGames.Count) { return $null }
-    if (![string]::Equals($allGames[0].Path, $Executable, [StringComparison]::OrdinalIgnoreCase)) {
-        throw '正在运行的游戏与注册表安装目录不同。请退出旧进程后重试。'
-    }
-    return $allGames[0]
+    $matchingGames = @(Get-Process -Name GF2_Exilium -ErrorAction SilentlyContinue | Where-Object {
+        try { [string]::Equals($_.Path, $Executable, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+    })
+    if ($matchingGames.Count -gt 1) { throw '检测到多个目标游戏进程，请只保留一个。' }
+    if ($matchingGames.Count -eq 1) { return $matchingGames[0] }
+    return $null
 }
 
 function Get-GameModModules($Game) {
@@ -60,13 +94,17 @@ function Wait-GameReady($Game, [datetime]$Deadline) {
 function Read-AppendedModLog([string]$Path, [long]$Offset) {
     if (!(Test-Path -LiteralPath $Path)) { return '' }
     $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
-    $file = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
     try {
-        if ($file.Length -lt $Offset) { $Offset = 0 } # runtime log rotation
-        [void]$file.Seek($Offset, [IO.SeekOrigin]::Begin)
-        $reader = New-Object IO.StreamReader($file, [Text.Encoding]::UTF8, $true, 4096, $true)
-        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } finally { $file.Dispose() }
+        $file = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
+        try {
+            if ($file.Length -lt $Offset) { $Offset = 0 } # runtime log rotation
+            [void]$file.Seek($Offset, [IO.SeekOrigin]::Begin)
+            $reader = New-Object IO.StreamReader($file, [Text.Encoding]::UTF8, $true, 4096, $true)
+            try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $file.Dispose() }
+    } catch [IO.IOException] {
+        return ''
+    }
 }
 
 function Get-ModInitializationState([string]$Text, [int]$GameId) {
@@ -102,7 +140,8 @@ function Invoke-OneClickStartup {
         Write-LauncherLog '开始一键启动。'
         $release = Get-ModRelease
         $dll = Join-Path $build $release.Dll
-        if (!(Test-Path -LiteralPath $dll) -or !(Test-Path -LiteralPath (Join-Path $build 'GF2Attach.exe'))) { throw '缺少模组 DLL 或加载器，请使用完整发布包。' }
+        $loader = Join-Path $build $release.Loader
+        if (!(Test-Path -LiteralPath $dll) -or !(Test-Path -LiteralPath $loader)) { throw '缺少模组 DLL 或加载器，请使用完整发布包。' }
         $executable = Get-InstalledGameExecutable
         Write-LauncherLog "版本=$($release.Version) 游戏=$executable"
         Write-LauncherLog '加载后校验当前运行时接口、ABI 和绑定；以当前进程的 READY 为准。'
