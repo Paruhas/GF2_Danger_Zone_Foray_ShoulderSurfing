@@ -1,5 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'Start-GameAndMod.ps1')
+$launcherScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'Run-GameAndMod.ps1'
+if (!(Test-Path -LiteralPath $launcherScript)) { $launcherScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'Start-GameAndMod.ps1' }
+. $launcherScript
 function Assert($Condition, [string]$Message) { if (!$Condition) { throw $Message } }
 Assert ((Get-ModInitializationState '2026-11-15 PID=77 READY: controls' 77) -eq 'ready') 'Current PID READY not detected'
 Assert ((Get-ModInitializationState '2026-11-15 PID=78 READY: controls' 77) -eq 'waiting') 'Other process READY accepted'

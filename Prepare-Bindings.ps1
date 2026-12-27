@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BindingCache.ps1')
+if ($null -eq $script:BindingQuietMilliseconds) { $script:BindingQuietMilliseconds = 1500 }
 
 function Get-BindingManagedAssembly([string]$Executable) {
     $base = Join-Path (Split-Path -Parent $Executable) 'GF2_Exilium_Data/LocalCache/Data/ClientRes_Windows'
@@ -19,6 +20,58 @@ function Assert-BindingGame($Game, [long]$Birth) {
         throw '游戏在自动匹配期间退出或重启，请重新启动加载脚本。'
     }
     if (@(Get-GameModModules $Game).Count) { throw '游戏已加载模组，不能替换当前进程的绑定。' }
+}
+
+function Get-BindingCodesSnapshot([string]$Executable) {
+    $base = Join-Path (Split-Path -Parent $Executable) 'GF2_Exilium_Data/LocalCache/Data/ClientRes_Windows'
+    if (!(Test-Path -LiteralPath $base -PathType Container)) { return $null }
+    $assembly = try { Get-BindingManagedAssembly $Executable } catch { $null }
+    if (!$assembly) { return '' }
+    $codesDir = Split-Path -Parent $assembly
+    $files = @(Get-ChildItem -LiteralPath $codesDir -Filter '*.dll.bytes' -File -ErrorAction SilentlyContinue |
+        Sort-Object Name)
+    if (!$files.Count -or ($files | Where-Object { $_.Length -le 0 })) { return '' }
+    return ($files | ForEach-Object {
+        "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)"
+    }) -join "`n"
+}
+
+function Wait-BindingIdentity($Game, [string]$Build, [long]$Birth, [datetime]$Deadline,
+    [int]$QuietMilliseconds = $script:BindingQuietMilliseconds) {
+    $stableSnapshot = ''
+    $stableSince = [datetime]::MinValue
+    $pollMs = 250
+    if ($QuietMilliseconds -gt 0 -and $QuietMilliseconds -lt 250) { $pollMs = [Math]::Max(25, $QuietMilliseconds) }
+    while ($true) {
+        Assert-BindingGame $Game $Birth
+        $snapshot = Get-BindingCodesSnapshot $Game.Path
+        $now = Get-Date
+        if ($snapshot) {
+            if ($snapshot -ne $stableSnapshot) {
+                $stableSnapshot = $snapshot
+                $stableSince = $now
+            }
+            if ((($now - $stableSince).TotalMilliseconds -ge $QuietMilliseconds)) {
+                try {
+                    $identity = Get-BindingIdentity $Game $Build
+                    if ((Get-BindingCodesSnapshot $Game.Path) -eq $stableSnapshot) {
+                        return $identity
+                    }
+                } catch [IO.IOException], [UnauthorizedAccessException] {
+                    # GameAOTLoader is actively writing or cleaning up Codes; retry until quiet.
+                }
+                $stableSnapshot = ''
+            }
+        } else {
+            $stableSnapshot = ''
+        }
+        if ((Get-Date) -ge $Deadline) {
+            Assert-BindingGame $Game $Birth
+            [void](Get-BindingManagedAssembly $Game.Path)
+            throw '等待游戏脚本资源就绪超时，请完成游戏资源更新后重试。'
+        }
+        Start-Sleep -Milliseconds $pollMs
+    }
 }
 
 function Invoke-BindingCollectorLoad([string]$Loader, [string]$Dll, [int]$GameId) {
@@ -79,7 +132,7 @@ function Prepare-ModBindings($Game, [string]$Build, [datetime]$Deadline) {
     $run = Join-Path $PSScriptRoot ('.cache/bindings/' + $Game.Id + '-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $run -Force | Out-Null
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $identity = Get-BindingIdentity $Game $Build
+    $identity = Wait-BindingIdentity $Game $Build $birth $Deadline
     $candidate = Join-Path $run 'bindings.candidate'
     $cached = Read-BindingCache $identity $candidate $Game.Id $birth
     if ($cached) { Write-Host '游戏和模组文件未变化，正在复核缓存绑定……' }

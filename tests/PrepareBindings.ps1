@@ -1,14 +1,17 @@
 ﻿$ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-. (Join-Path $project 'Start-GameAndMod.ps1')
+$launcherScript = Join-Path $project 'Run-GameAndMod.ps1'
+if (!(Test-Path -LiteralPath $launcherScript)) { $launcherScript = Join-Path $project 'Start-GameAndMod.ps1' }
+. $launcherScript
 . (Join-Path $project 'Prepare-Bindings.ps1')
+$script:BindingQuietMilliseconds = 50
 $collectorImplementation = (Get-Command Invoke-BindingCollector).ScriptBlock
 function Assert($Value, [string]$Message) { if (!$Value) { throw $Message } }
 $root = Join-Path $project ('.cache/prepare-test-' + [Guid]::NewGuid().ToString('N'))
 $build = Join-Path $root 'build'
 $resources = Join-Path $root 'GF2_Exilium_Data/LocalCache/Data/ClientRes_Windows'
 New-Item -ItemType Directory -Path $build,(Join-Path $build 'matcher'),(Join-Path $resources 'new/Codes'),(Join-Path $resources 'old/Codes') -Force | Out-Null
-foreach($name in @('matcher/GF2BindingMatcher.exe','matcher/baseline.json','GF2BindingDump.dll','GF2Attach.exe')) {
+foreach($name in @('matcher/GF2BindingMatcher.exe','matcher/baseline.json','GF2BindingDump.dll','GF2Attach.exe',(Get-ModRelease).Loader) | Select-Object -Unique) {
     [IO.File]::WriteAllText((Join-Path $build $name), 'fixture')
 }
 foreach($name in @((Get-ModRelease).Dll)){[IO.File]::WriteAllText((Join-Path $build $name),'fixture')}
@@ -82,7 +85,47 @@ try {
         Assert $failed "Unsafe case accepted: $scenario"
         Assert ([IO.File]::ReadAllText($target) -eq 'preserved') "Existing profile replaced on failure: $scenario"
     }
-    Write-Host 'Automatic preparation: newest resource, capture/report process identity, transactional backup, ambiguity/resource-change/restart/already-loaded rejection passed; no game calls.'
+    $script:Loaded=@()
+    $delayedRoot=Join-Path $root 'delayed-client'
+    $delayedCodes=Join-Path $delayedRoot 'GF2_Exilium_Data/LocalCache/Data/ClientRes_Windows/4.0.5142/Codes'
+    New-Item -ItemType Directory -Path (Join-Path $delayedRoot 'GF2_Exilium_Data/LocalCache/Data/ClientRes_Windows/4.0.5142') -Force | Out-Null
+    foreach($name in @('GameAssembly.dll','UnityPlayer.dll')){[IO.File]::WriteAllText((Join-Path $delayedRoot $name),'native fixture')}
+    $delayedAssembly=Join-Path $delayedCodes 'Assembly-CSharp.dll.bytes'
+    $script:DelayedTick=0
+    $delayedGame=[pscustomobject]@{Id=79;StartTime=[datetime]'2026-12-27T00:00:00';HasExited=$false;Path=(Join-Path $delayedRoot 'GF2_Exilium.exe')}
+    $delayedBirth=$delayedGame.StartTime.ToUniversalTime().ToFileTimeUtc()
+    $delayedGame | Add-Member -MemberType ScriptMethod -Name Refresh -Value {
+        $script:DelayedTick++
+        if($script:DelayedTick -eq 2){
+            New-Item -ItemType Directory -Path $delayedCodes -Force | Out-Null
+            [IO.File]::WriteAllBytes($delayedAssembly,[byte[]]@())
+        } elseif($script:DelayedTick -eq 4){
+            [IO.File]::WriteAllText($delayedAssembly,'partial-v1')
+        } elseif($script:DelayedTick -eq 5){
+            [IO.File]::WriteAllText($delayedAssembly,'settled-v2')
+        }
+    }
+    $settledIdentity=Wait-BindingIdentity $delayedGame $build $delayedBirth ((Get-Date).AddSeconds(5)) 60
+    Assert ($script:DelayedTick -ge 6 -and $settledIdentity.Hash -eq (Get-SharedFileSha256 $delayedAssembly)) 'Quiet-window wait did not wait for delayed extraction and mutation settling'
+    Remove-Item -LiteralPath $settledIdentity.Cache -Recurse -Force -ErrorAction SilentlyContinue
+    $script:ExclusiveLock=[IO.File]::Open($delayedAssembly,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $script:LockTicks=0
+    $lockedGame=[pscustomobject]@{Id=80;StartTime=[datetime]'2026-12-27T00:01:00';HasExited=$false;Path=(Join-Path $delayedRoot 'GF2_Exilium.exe')}
+    $lockedBirth=$lockedGame.StartTime.ToUniversalTime().ToFileTimeUtc()
+    $lockedGame | Add-Member -MemberType ScriptMethod -Name Refresh -Value {
+        $script:LockTicks++
+        if($script:LockTicks -ge 4 -and $null -ne $script:ExclusiveLock){
+            $script:ExclusiveLock.Dispose();$script:ExclusiveLock=$null
+        }
+    }
+    try {
+        $unlockedIdentity=Wait-BindingIdentity $lockedGame $build $lockedBirth ((Get-Date).AddSeconds(5)) 40
+        Assert ($null -eq $script:ExclusiveLock -and $unlockedIdentity.Hash -eq (Get-SharedFileSha256 $delayedAssembly)) 'Exclusive lock retry did not recover after writer closed handle'
+        Remove-Item -LiteralPath $unlockedIdentity.Cache -Recurse -Force -ErrorAction SilentlyContinue
+    } finally {
+        if($null -ne $script:ExclusiveLock){$script:ExclusiveLock.Dispose();$script:ExclusiveLock=$null}
+    }
+    Write-Host 'Automatic preparation: newest resource, delayed/locked Codes quiet-window recovery, capture/report process identity, transactional backup, ambiguity/resource-change/restart/already-loaded rejection passed; no game calls.'
 } finally {
     $resolved=[IO.Path]::GetFullPath($root)
     Assert ($resolved.StartsWith([IO.Path]::GetFullPath((Join-Path $project '.cache'))+[IO.Path]::DirectorySeparatorChar)) 'Test cleanup escaped cache'

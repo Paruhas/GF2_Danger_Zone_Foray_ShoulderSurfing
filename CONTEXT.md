@@ -80,6 +80,7 @@ Girls' Frontline 2 uses Unity with HybridCLR / IL2CPP on Windows x64.
 3. **Multi-Client Coexistence (`Run-GameAndMod.ps1`, `Attach-Mod.ps1`):** Filters running `GF2_Exilium.exe` processes by executable path so Global (Steam) and CN (Bilibili) clients do not conflict.
 4. **Antivirus & File-Lock Hardening (`GF2Loader.exe`, `Run-GameAndMod.ps1`):** Renamed injector output to `GF2Loader.exe` and launcher script to `Run-GameAndMod.ps1`/`.cmd`; wrapped log reads in `try/catch [IO.IOException]`.
 5. **Release Packager (`Package-Release.ps1`):** Packages runtime scripts (`Run-GameAndMod.*`, `Attach-Mod.*`, `Prepare-Bindings.ps1`, `BindingCache.ps1`, `.env.example`), binaries (`GF2Loader.exe`, `GF2ShoulderSurfingV<XX>.dll`, `GF2BindingDump.dll`), and the standalone matcher (`build/matcher/`) into `release/GF2ShoulderSurfing-v<Version>-EN.zip` for GitHub Releases.
+6. **Cold-Start `GameAOTLoader` File-Lock Protection (`BindingCache.ps1`, `Prepare-Bindings.ps1`, `tests/*.ps1`):** Replaces `Get-FileHash` (`FileShare.Read`) with `Get-SharedFileSha256` (`FileShare.ReadWrite | FileShare.Delete`) and adds `Wait-BindingIdentity` directory-metadata quiet-window polling (`1500 ms`) so hashing never collides with `GameAOTLoader.ExpendDllFile` or `Directory.RecursiveDelete` unpacking `ClientRes_Windows/<version>/Codes/*.dll.bytes`; updates `tests/*.ps1` to support `Run-GameAndMod.ps1`.
 
 ---
 
@@ -128,6 +129,7 @@ Launch the game through its normal launcher, then run `Attach-Mod.cmd` (or `.\At
 | `Game not found (GF2_Exilium.exe)` | Custom/Bilibili install path not detected. | Copy `.env.example` to `.env` and set `GF2_GAME_EXE=...`, or launch the game manually and run `Attach-Mod.cmd`. |
 | `检测到多个目标游戏进程，请只保留一个` | Multiple instances of `GF2_Exilium.exe` running. | Close extra `GF2_Exilium.exe` processes or specify `-GamePid` to `Attach-Mod.ps1`. |
 | `等待模组 READY 超时` | Game still loading assets or at login screen. | Wait until in the main menu / 3D scene before attaching. |
+| `FAILED：游戏在等待期间退出` | Game exited during cold start (e.g., `GameAOTLoader` self-cleaning corrupt `ClientRes_Windows\<ver>\Codes\` or finishing a patch restart). | Re-run `Run-GameAndMod.cmd`; `Wait-BindingIdentity` waits for `Codes\*.dll.bytes` extraction to settle without holding write/delete locks. |
 | Antivirus quarantines `GF2Loader.exe` or DLL | False positive heuristic on DLL injection. | Add the mod directory (or `build\`) to Windows Defender exclusions. |
 
 ---

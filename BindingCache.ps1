@@ -1,5 +1,17 @@
 ﻿$ErrorActionPreference = 'Stop'
 
+function Get-SharedFileSha256([string]$Path) {
+    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $stream = [IO.File]::Open($resolved, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        } finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
 function Get-BindingIdentity($Game, [string]$Build) {
     $assembly = Get-BindingManagedAssembly $Game.Path
     $release = Get-ModRelease
@@ -11,7 +23,7 @@ function Get-BindingIdentity($Game, [string]$Build) {
     $internal = Join-Path $Build 'matcher/_internal'
     if (Test-Path -LiteralPath $internal) { $paths += @(Get-ChildItem -LiteralPath $internal -Recurse -File | ForEach-Object FullName) }
     $facts = @(foreach ($path in ($paths | Sort-Object -Unique)) {
-        [pscustomobject]@{ Path=[IO.Path]::GetFullPath($path); Hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        [pscustomobject]@{ Path=[IO.Path]::GetFullPath($path); Hash=(Get-SharedFileSha256 $path) }
     })
     $fingerprint = ($facts | ForEach-Object { $_.Path + "`n" + $_.Hash }) -join "`n"
     $algorithm = [Security.Cryptography.SHA256]::Create()
@@ -41,7 +53,7 @@ function Read-BindingCache($Identity, [string]$Target, [int]$GameId, [long]$Birt
         if (!(Test-Path -LiteralPath $manifest) -or !(Test-Path -LiteralPath $profile)) { return $false }
         $info = [IO.File]::ReadAllText($manifest,[Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($info.schema -ne 1 -or $info.key -ne $Identity.Key -or $info.assemblySha256 -ne $Identity.Hash -or
-            (Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash.ToLowerInvariant() -ne $info.profileSha256) { return $false }
+            (Get-SharedFileSha256 $profile) -ne $info.profileSha256) { return $false }
         Copy-BindingLifetime $profile $Target $GameId $Birth
         return $true
     } catch { return $false }
@@ -56,7 +68,7 @@ function Save-BindingCache($Identity, [string]$Profile) {
         $manifest = Join-Path $Identity.Cache ($token + '.manifest.pending')
         Copy-Item -LiteralPath $Profile -Destination $pending
         $info = @{ schema=1; key=$Identity.Key; assemblySha256=$Identity.Hash;
-            profileSha256=(Get-FileHash -LiteralPath $pending -Algorithm SHA256).Hash.ToLowerInvariant() }
+            profileSha256=(Get-SharedFileSha256 $pending) }
         [IO.File]::WriteAllText($manifest,($info | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
         Move-Item -LiteralPath $pending -Destination (Join-Path $Identity.Cache 'profile.bindings') -Force
         Move-Item -LiteralPath $manifest -Destination (Join-Path $Identity.Cache 'manifest.json') -Force

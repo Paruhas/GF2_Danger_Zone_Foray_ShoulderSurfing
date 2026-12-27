@@ -1,6 +1,8 @@
 ﻿$ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
-. (Join-Path $project 'Start-GameAndMod.ps1')
+$launcherScript=Join-Path $project 'Run-GameAndMod.ps1'
+if(!(Test-Path -LiteralPath $launcherScript)){$launcherScript=Join-Path $project 'Start-GameAndMod.ps1'}
+. $launcherScript
 . (Join-Path $project 'Prepare-Bindings.ps1')
 function Assert($Condition,[string]$Message){if(!$Condition){throw $Message}}
 $root=Join-Path $project ('.cache/cache-test-'+[Guid]::NewGuid().ToString('N'))
@@ -44,7 +46,20 @@ try {
     }
     [IO.File]::WriteAllText($envelope,'{"cacheValidated":false,"classes":[],"complete":true}')
     Assert ($null -eq (Read-CachedBindingVerification $envelope 77 123 $identity.Hash)) 'Full fallback interpreted as cached success'
-    Write-Host 'Binding cache: all game/helper/baseline hashes, corrupt/missing entries, immutable body with fresh process lifetime, complete live identity/scope and full-match fallback passed.'
+    $assemblyPath=Join-Path $codes 'Assembly-CSharp.dll.bytes'
+    Assert ((Get-SharedFileSha256 $assemblyPath) -eq (Get-FileHash -LiteralPath $assemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()) 'Shared SHA-256 mismatched Get-FileHash'
+    $writerStream=[IO.File]::Open($assemblyPath,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite)
+    try {
+        $whileWriting=Get-BindingIdentity $game $build;$cacheDirs+=$whileWriting.Cache
+        Assert ($whileWriting.Key -eq $identity.Key) 'Shared hashing failed while writer held ReadWrite stream'
+    } finally { $writerStream.Dispose() }
+    $deletable=Join-Path $codes 'Transient.dll.bytes';[IO.File]::WriteAllText($deletable,'transient')
+    $sharedReader=[IO.File]::Open($deletable,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        [IO.File]::Delete($deletable)
+    } finally { $sharedReader.Dispose() }
+    Assert (!(Test-Path -LiteralPath $deletable)) 'FileShare.Delete reader blocked concurrent file deletion'
+    Write-Host 'Binding cache: all game/helper/baseline hashes, shared ReadWrite/Delete handles, corrupt/missing entries, immutable body with fresh process lifetime, complete live identity/scope and full-match fallback passed.'
 } finally {
     foreach($path in @($root)+$cacheDirs){$resolved=[IO.Path]::GetFullPath($path);Assert ($resolved.StartsWith([IO.Path]::GetFullPath((Join-Path $project '.cache'))+[IO.Path]::DirectorySeparatorChar)) 'Cleanup escaped cache';if(Test-Path -LiteralPath $resolved){Remove-Item -LiteralPath $resolved -Recurse -Force}}
 }
