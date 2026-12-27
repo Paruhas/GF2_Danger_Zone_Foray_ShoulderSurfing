@@ -14,7 +14,7 @@
   * `english` — Personal branch containing English UI localization, `.env` path config, multi-client coexistence, and release packaging (rebased onto `main`).
 * **Target Game:** *Girls' Frontline 2: Exilium (少女前线2：追放)*
 * **Target Game Mode:** Danger Zone Foray (危区探遗 / internal code name: `DarKov`)
-* **Current Mod Version:** `0.59.1` (`GF2ShoulderSurfingV59.dll`)
+* **Current Mod Version:** `0.59.1.1` (`GF2ShoulderSurfingV59.dll`)
 * **Compatible Game Version:** Automatic semantic binding matching at startup (`4.0.5136.15767.30501.3457` and above)
 * **Technology Stack:**
   * C++17 (MSVC x64, compiled statically with `/MT`)
@@ -29,11 +29,14 @@
 
 ---
 
-## 2. Local Environment Configuration (`.env`)
+## 2. Zero-Code Client Discovery & Local Environment Configuration (`.env`)
 
-Machine-specific paths are never committed to Git. Copy `.env.example` to `.env` (gitignored) when needed:
+End users do **not** need `.env`: `GameClient.ps1` automatically discovers Steam Global (`libraryfolders.vdf` + `appmanifest_3308670.acf` [HaoPlay] & `appmanifest_3347400.acf` [Darkwinter]), Bilibili CN (`Uninstall\GF2_Exilium` + fixed drives), and Official Standalone (`HKLM\SOFTWARE\WOW6432Node\GF2Exilium`), and persists any user-browsed portable executable in `build/saved-clients.json` (gitignored).
 
-* `GF2_GAME_EXE` — Optional full path to `GF2_Exilium.exe` (takes highest priority in `Run-GameAndMod.ps1` and `Attach-Mod.ps1`; useful for Bilibili client or custom install drives).
+For power users or developers building from source, copy `.env.example` to `.env` (gitignored) when needed:
+
+* `GF2_DEFAULT_CLIENT` — Optional default server selector (`ask`, `steam`, `bilibili`, `official`, `haoplay`, `darkwinter`) to skip the GUI picker when multiple clients exist.
+* `GF2_STEAM_EXE` / `GF2_BILIBILI_EXE` / `GF2_OFFICIAL_EXE` / `GF2_GAME_EXE` — Optional custom paths merged into the discovered client list.
 * `MSVC_ROOT` / `SDK_ROOT` / `SDK_VERSION` — Optional portable MSVC x64 and Windows SDK paths for `Build.ps1` when not running inside an **x64 Visual Studio Developer PowerShell**.
 
 Because `Build.ps1` compiles with `/MT` and links only `user32.lib` and `gdi32.lib`, the resulting `build/GF2Loader.exe` and `build/GF2ShoulderSurfingV<XX>.dll` are portable across Windows x64 machines without needing a compiler or VC++ Redistributable on the target PC.
@@ -81,6 +84,12 @@ Girls' Frontline 2 uses Unity with HybridCLR / IL2CPP on Windows x64.
 4. **Antivirus & File-Lock Hardening (`GF2Loader.exe`, `Run-GameAndMod.ps1`):** Renamed injector output to `GF2Loader.exe` and launcher script to `Run-GameAndMod.ps1`/`.cmd`; wrapped log reads in `try/catch [IO.IOException]`.
 5. **Release Packager (`Package-Release.ps1`):** Packages runtime scripts (`Run-GameAndMod.*`, `Attach-Mod.*`, `Prepare-Bindings.ps1`, `BindingCache.ps1`, `.env.example`), binaries (`GF2Loader.exe`, `GF2ShoulderSurfingV<XX>.dll`, `GF2BindingDump.dll`), and the standalone matcher (`build/matcher/`) into `release/GF2ShoulderSurfing-v<Version>-EN.zip` for GitHub Releases.
 6. **Cold-Start `GameAOTLoader` File-Lock Protection (`BindingCache.ps1`, `Prepare-Bindings.ps1`, `tests/*.ps1`):** Replaces `Get-FileHash` (`FileShare.Read`) with `Get-SharedFileSha256` (`FileShare.ReadWrite | FileShare.Delete`) and adds `Wait-BindingIdentity` directory-metadata quiet-window polling (`1500 ms`) so hashing never collides with `GameAOTLoader.ExpendDllFile` or `Directory.RecursiveDelete` unpacking `ClientRes_Windows/<version>/Codes/*.dll.bytes`; updates `tests/*.ps1` to support `Run-GameAndMod.ps1`.
+7. **Zero-Code Multi-Client GUI Selector, Concurrent Dual-Client Support & Pre-flight `DarKov` Detection (`GameClient.ps1`, `Run-GameAndMod.*`, `Attach-Mod.*`, `Prepare-Bindings.ps1`):**
+   - Auto-discovers Steam Global (HaoPlay `3308670` & Darkwinter `3347400`), Bilibili CN (`Uninstall\GF2_Exilium`), Official Standalone, and `build/saved-clients.json`, resolving outer launcher folders to the inner Unity `GF2_Exilium.exe` (`GameAssembly.dll` + `GF2_Exilium_Data`).
+   - Provides a native WinForms (`System.Windows.Forms` via STA wrapper) client/process picker with `Browse GF2_Exilium.exe...` (`OpenFileDialog`) and full English launcher diagnostics.
+   - Launches Steam clients via `steam.exe -applaunch <AppId>` to avoid `PnSDKCPP.dll` `SteamAPI_RestartAppIfNecessary` false-exit failures, and serializes concurrent dual-client binding publication via `Local\GF2ShoulderSurfing-AttachGlobal`.
+   - Checks PE `Assembly-CSharp.dll.bytes` for `DarKovGameRoot` in `<50 ms`: launches pre-4.0 (`3.x`) Global clients in Launch-Only mode without injecting any DLL, and automatically enables semantic matching + injection once `4.0+` arrives.
+8. **Self-Sufficient Patch Maintenance Tooling (`tools/Update-Baseline.ps1`, `update/match_bindings.py`):** Adds `--format baseline` (preserving `requiredLiterals` & `exactRole`) and `--diagnose` to `match_bindings.py` plus `tools/Update-Baseline.ps1` (kept out of end-user ZIPs) so maintainers can diagnose breaking game updates or roll `update/baseline.json` + `src/BindingMigration.h` + `src/BindingProfile.h` forward independently of upstream.
 
 ---
 
@@ -161,5 +170,29 @@ git push --force-with-lease origin english
 
 ### Step 4: Publish on GitHub Releases
 1. Open the fork's **Releases** page on GitHub → **Draft a new release**.
-2. Create a new tag (e.g. `v0.57.0-en`) targeting branch **`english`**.
+2. Create a new tag (e.g. `v0.59.1.1-en`) targeting branch **`english`**.
 3. Attach `release/GF2ShoulderSurfing-v<Version>-EN.zip` and publish.
+
+---
+
+## 10. Self-Sufficient Patch Maintenance Playbook (No-Upstream Update Guide)
+
+You do **not** need to wait for `Kesunorin` (`upstream`) when the game updates:
+
+1. **Routine Game Patches & Steam Global 4.0 Arrival (No Build Needed):**
+   - `GF2BindingDump.dll` + `GF2BindingMatcher.exe` automatically capture live IL2CPP metadata, decrypt HybridCLR method bodies (`update/managed_code.py`), and match renamed obfuscated classes/fields/methods against `build/matcher/baseline.json` at startup.
+2. **Diagnosing a New Patch or Checking Drift (Read-Only):**
+   - Launch the updated game to the main menu, then run:
+     ```powershell
+     .\tools\Update-Baseline.ps1 -Mode Diagnose
+     ```
+   - If all 51 types, 79 fields, and 10 methods match, no code changes are required.
+   - If a major game patch rewrote a `GF.DarKov` class and caused a Fail-Closed stop, `-Mode Diagnose` outputs the exact missing/ambiguous logical type and the top 5 closest live candidate classes (by structural shape overlap) into `.cache/baseline-maintenance/<timestamp>/diagnostic-report.json`.
+3. **Rolling `baseline.json` Forward Across Major Patches (Preventing Cumulative Drift):**
+   - While the updated game is running at the main menu (and matching succeeds), run:
+     ```powershell
+     .\tools\Update-Baseline.ps1 -Mode Refresh
+     .\Build.ps1
+     .\Package-Release.ps1
+     ```
+   - This atomically refreshes `update/baseline.json`, `src/BindingMigration.h`, and `baselineIdentity` in `src/BindingProfile.h`, verifies round-trip profile issuance, and rebuilds the release binaries and standalone matcher.

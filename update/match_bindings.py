@@ -198,18 +198,32 @@ def attach_evidence(c, evidence):
     return c
 
 
-def make_baseline(profile, metadata, assembly, required_types, source):
+def make_baseline(profile, metadata, assembly, required_types, source, previous_baseline=None):
     live = {c['name']: c for c in metadata['classes'] if not c.get('skipped')}
     evidence = Evidence(assembly)
+    prev_literals = {}
+    prev_exact = {}
+    if previous_baseline:
+        prev_literals = {t['logical']: t['requiredLiterals'] for t in previous_baseline.get('types', [])
+                         if 'requiredLiterals' in t}
+        prev_exact = {(f['owner'], f['name']): f['exactRole'] for f in previous_baseline.get('fields', [])
+                      if 'exactRole' in f}
     types = []
     for t in profile['types']:
         c = attach_evidence(live[t['target']], evidence)
-        types.append(dict(logical=t['name'], **c))
+        entry = dict(logical=t['name'], **c)
+        if t['name'] in prev_literals:
+            entry['requiredLiterals'] = prev_literals[t['name']]
+        types.append(entry)
     roles = evidence.usage_roles([item['name'] for item in types if item['image'] == 'Assembly-CSharp.dll'],
                                  anchors=True)
     owners = {item['logical']: evidence.disk_name(item['name']) for item in types}
-    fields = [dict(field, anchors=roles.get((owners[field['owner']], field['target']), []))
-              for field in profile['fields']]
+    fields = []
+    for field in profile['fields']:
+        f_entry = dict(field, anchors=roles.get((owners[field['owner']], field['target']), []))
+        if (field['owner'], field['name']) in prev_exact:
+            f_entry['exactRole'] = prev_exact[(field['owner'], field['name'])]
+        fields.append(f_entry)
     return binding_scope(dict(schema=2, source=source, requiredTypes=required_types,
                               assemblySha256=evidence.sha256, types=types, fields=fields, methods=profile['methods']))
 
@@ -503,6 +517,49 @@ def profile_bytes(profile, baseline_hash, assembly_hash, pid, process_birth):
     return bytes(data)
 
 
+def collect_diagnostics(baseline, metadata, matcher):
+    scoped = binding_scope(baseline)
+    live_classes = [c for c in metadata.get('classes', []) if not c.get('skipped')]
+    for c in live_classes:
+        if 'shape' not in c:
+            c['shape'] = shape(c)
+    zero_types = []
+    ambiguous_types = {}
+    for b in scoped['types']:
+        choices = sorted(matcher.candidates.get(b['name'], set())) if matcher else []
+        if not choices:
+            b_rows = Counter(b['shape'].splitlines())
+            b_total = max(1, sum(b_rows.values()))
+            scored = []
+            for c in live_classes:
+                if c['image'] != b['image']:
+                    continue
+                c_rows = Counter(c['shape'].splitlines())
+                common = sum((b_rows & c_rows).values())
+                if common > 0:
+                    ratio = round(common / b_total, 3)
+                    if ratio >= 0.45:
+                        scored.append((ratio, common, len(c['fields']), len(c['methods']), c['name']))
+            scored.sort(reverse=True)
+            zero_types.append({
+                'logical': b['logical'],
+                'previousTarget': b['name'],
+                'image': b['image'],
+                'closestLiveClasses': [
+                    {'name': name, 'shapeOverlapRatio': ratio, 'sharedLines': common, 'fields': fc, 'methods': mc}
+                    for ratio, common, fc, mc, name in scored[:5]
+                ]
+            })
+        elif len(choices) > 1:
+            ambiguous_types[b['logical']] = choices[:12]
+    return {
+        'resolvedTypes': len(matcher.mapping) if matcher else 0,
+        'totalRequiredTypes': len(scoped['types']),
+        'zeroCandidateTypes': zero_types,
+        'ambiguousTypes': ambiguous_types
+    }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--baseline', type=Path, required=True)
@@ -510,12 +567,17 @@ def main():
     p.add_argument('--assembly', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--report', type=Path, required=True)
-    p.add_argument('--format', choices=('header', 'profile'), default='header')
+    p.add_argument('--format', choices=('header', 'profile', 'baseline'), default='header')
+    p.add_argument('--source', default='maintainer baseline refresh')
+    p.add_argument('--diagnose', action='store_true')
     p.add_argument('--expected-pid', type=int)
     p.add_argument('--process-birth', type=int)
     p.add_argument('--expected-assembly-hash')
     args = p.parse_args()
     report = dict(schema=1, success=False, gameWrites=False, gameMethodCalls=False)
+    baseline = None
+    metadata = None
+    matcher = None
     try:
         baseline = json.loads(args.baseline.read_text('utf-8'))
         metadata = json.loads(args.metadata.read_text('utf-8'))
@@ -532,6 +594,10 @@ def main():
         if args.format == 'profile':
             args.output.write_bytes(profile_bytes(profile, baseline['assemblySha256'], evidence.sha256,
                                                    args.expected_pid, args.process_birth))
+        elif args.format == 'baseline':
+            refreshed = make_baseline(profile, metadata, args.assembly,
+                                      baseline.get('requiredTypes', []), args.source, baseline)
+            args.output.write_text(json.dumps(refreshed, ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
         else:
             args.output.write_text(header(profile), 'utf-8')
         report.update(success=True, counts={k: len(v) for k, v in profile.items()},
@@ -540,6 +606,11 @@ def main():
         print('Verified migration:', report['counts'])
     except Exception as e:
         report['error'] = str(e)
+        if args.diagnose and baseline is not None and metadata is not None:
+            try:
+                report['diagnostics'] = collect_diagnostics(baseline, metadata, matcher)
+            except Exception as diag_err:
+                report['diagnosticsError'] = str(diag_err)
         print('Update stopped:', e)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', 'utf-8')
     return 0 if report['success'] else 1

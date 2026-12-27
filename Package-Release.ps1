@@ -9,6 +9,7 @@ $zipPath = Join-Path $outDir "GF2ShoulderSurfing-v$($release.Version)-EN.zip"
 $files = @(
     'Run-GameAndMod.cmd',
     'Run-GameAndMod.ps1',
+    'GameClient.ps1',
     'Attach-Mod.cmd',
     'Attach-Mod.ps1',
     'Prepare-Bindings.ps1',

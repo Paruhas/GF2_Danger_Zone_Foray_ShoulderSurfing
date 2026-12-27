@@ -4,12 +4,12 @@ if ($null -eq $script:BindingQuietMilliseconds) { $script:BindingQuietMillisecon
 
 function Get-BindingManagedAssembly([string]$Executable) {
     $base = Join-Path (Split-Path -Parent $Executable) 'GF2_Exilium_Data/LocalCache/Data/ClientRes_Windows'
-    if (!(Test-Path -LiteralPath $base)) { throw '找不到游戏当前资源缓存，请先完成游戏资源更新。' }
+    if (!(Test-Path -LiteralPath $base)) { throw 'Game resource cache (ClientRes_Windows) not found; complete in-game resource updates first.' }
     $candidates = @(Get-ChildItem -LiteralPath $base -Directory | ForEach-Object {
         $path = Join-Path $_.FullName 'Codes/Assembly-CSharp.dll.bytes'
         if (Test-Path -LiteralPath $path -PathType Leaf) { Get-Item -LiteralPath $path }
     } | Sort-Object LastWriteTimeUtc -Descending)
-    if (!$candidates.Count) { throw '找不到当前 Assembly-CSharp.dll.bytes，请先完成游戏资源更新。' }
+    if (!$candidates.Count) { throw 'Current Assembly-CSharp.dll.bytes not found; complete in-game resource updates first.' }
     # StreamingAssets may contain an older assembly and is never substituted.
     return $candidates[0].FullName
 }
@@ -17,9 +17,9 @@ function Get-BindingManagedAssembly([string]$Executable) {
 function Assert-BindingGame($Game, [long]$Birth) {
     $Game.Refresh()
     if ($Game.HasExited -or $Game.StartTime.ToUniversalTime().ToFileTimeUtc() -ne $Birth) {
-        throw '游戏在自动匹配期间退出或重启，请重新启动加载脚本。'
+        throw 'Game exited or restarted during automatic binding preparation; re-run the launcher.'
     }
-    if (@(Get-GameModModules $Game).Count) { throw '游戏已加载模组，不能替换当前进程的绑定。' }
+    if (@(Get-GameModModules $Game).Count) { throw 'Mod is already loaded in this process; cannot replace active bindings.' }
 }
 
 function Get-BindingCodesSnapshot([string]$Executable) {
@@ -68,7 +68,7 @@ function Wait-BindingIdentity($Game, [string]$Build, [long]$Birth, [datetime]$De
         if ((Get-Date) -ge $Deadline) {
             Assert-BindingGame $Game $Birth
             [void](Get-BindingManagedAssembly $Game.Path)
-            throw '等待游戏脚本资源就绪超时，请完成游戏资源更新后重试。'
+            throw 'Timed out waiting for game script assemblies (Codes\*.dll.bytes) to settle; finish updating game resources and retry.'
         }
         Start-Sleep -Milliseconds $pollMs
     }
@@ -76,7 +76,7 @@ function Wait-BindingIdentity($Game, [string]$Build, [long]$Birth, [datetime]$De
 
 function Invoke-BindingCollectorLoad([string]$Loader, [string]$Dll, [int]$GameId) {
     & $Loader $Dll $GameId
-    if ($LASTEXITCODE -ne 0) { throw "元数据采集器加载失败：$LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) { throw "Metadata collector failed to load (exit code $LASTEXITCODE)." }
 }
 
 function Invoke-BindingCollector($Game, [string]$Build, [string]$Run, [datetime]$Deadline) {
@@ -87,26 +87,26 @@ function Invoke-BindingCollector($Game, [string]$Build, [string]$Run, [datetime]
     $candidate = Join-Path $Run 'bindings.candidate'
     if (Test-Path -LiteralPath $candidate) { Copy-Item -LiteralPath $candidate -Destination $collectorDir }
     if (@($Game.Modules | Where-Object ModuleName -eq 'GF2BindingDump.dll').Count) {
-        throw '元数据采集器仍在运行，请等待它完成后重试。'
+        throw 'Metadata collector is still running in this game process; wait for it to finish before retrying.'
     }
     $loaderName = if (Get-Command Get-ModRelease -ErrorAction SilentlyContinue) { (Get-ModRelease).Loader } else { 'GF2Attach.exe' }
     Invoke-BindingCollectorLoad (Join-Path $Build $loaderName) $dll $Game.Id | ForEach-Object { Write-Host ([string]$_) }
     $metadata = Join-Path $collectorDir "metadata-$($Game.Id).json"
     do {
         $Game.Refresh()
-        if ($Game.HasExited) { throw '游戏在元数据采集期间退出。' }
+        if ($Game.HasExited) { throw 'Game exited during metadata collection.' }
         $loaded = @($Game.Modules | Where-Object ModuleName -eq 'GF2BindingDump.dll').Count
         if ((Test-Path -LiteralPath $metadata) -and !$loaded) { return $metadata }
         Start-Sleep -Milliseconds 250
     } while ((Get-Date) -lt $Deadline)
-    throw '元数据采集超时，请检查游戏是否完成资源更新和登录；不要重复加载。'
+    throw 'Timed out waiting for metadata collection. Ensure game login/resource updates have completed; do not re-inject.'
 }
 
 function Invoke-BindingMatcher([string]$Matcher, [string]$Baseline, [string]$Metadata,
     [string]$Assembly, [string]$Output, [string]$Report, [int]$GameId, [long]$Birth, [string]$Hash) {
     & $Matcher --baseline $Baseline --metadata $Metadata --assembly $Assembly --output $Output --report $Report `
         --format profile --expected-pid $GameId --process-birth $Birth --expected-assembly-hash $Hash
-    if ($LASTEXITCODE -ne 0) { throw "自动语义匹配未能唯一确认全部绑定，已停止加载。报告：$Report" }
+    if ($LASTEXITCODE -ne 0) { throw "Automatic semantic matcher could not uniquely verify all bindings; loading stopped. Report: $Report" }
 }
 
 function Publish-BindingProfile([string]$Generated, [string]$Target, [string]$Run) {
@@ -125,7 +125,7 @@ function Prepare-ModBindings($Game, [string]$Build, [datetime]$Deadline) {
     $baseline = Join-Path $Build 'matcher/baseline.json'
     $loaderName = if (Get-Command Get-ModRelease -ErrorAction SilentlyContinue) { (Get-ModRelease).Loader } else { 'GF2Attach.exe' }
     foreach ($path in @($matcher, $baseline, (Join-Path $Build 'GF2BindingDump.dll'), (Join-Path $Build $loaderName))) {
-        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "缺少自动匹配组件，请解压完整发布包：$path" }
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing automatic matching component (extract full release archive): $path" }
     }
     $birth = $Game.StartTime.ToUniversalTime().ToFileTimeUtc()
     Assert-BindingGame $Game $birth
@@ -133,12 +133,16 @@ function Prepare-ModBindings($Game, [string]$Build, [datetime]$Deadline) {
     New-Item -ItemType Directory -Path $run -Force | Out-Null
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $identity = Wait-BindingIdentity $Game $Build $birth $Deadline
+    if ((Get-Command Test-AssemblySupportsDarKov -ErrorAction SilentlyContinue) -and
+        (Test-AssemblySupportsDarKov $identity.Assembly) -eq 'Unsupported') {
+        throw 'This game build does not include Danger Zone Foray (GF.DarKov 4.0+) yet; mod injection skipped.'
+    }
     $candidate = Join-Path $run 'bindings.candidate'
     $cached = Read-BindingCache $identity $candidate $Game.Id $birth
-    if ($cached) { Write-Host '游戏和模组文件未变化，正在复核缓存绑定……' }
-    Write-Host "正在自动采集并匹配当前游戏绑定，PID=$($Game.Id)……"
+    if ($cached) { Write-Host 'Game and mod files unchanged; verifying cached bindings against live process...' }
+    Write-Host "Collecting and matching runtime bindings for PID=$($Game.Id)..."
     $metadata = Invoke-BindingCollector $Game $Build $run $Deadline
-    Write-Host ("元数据采集完成，耗时 {0:F1} 秒；正在语义匹配……" -f $timer.Elapsed.TotalSeconds)
+    Write-Host ("Metadata captured in {0:F1} s; running semantic verification..." -f $timer.Elapsed.TotalSeconds)
     # The matcher parses this large capture once and checks complete, PID and
     # process birth before issuing a profile. PowerShell reads only its small
     # verified report; materializing the same class graph here costs ~25 s.
@@ -160,15 +164,15 @@ function Prepare-ModBindings($Game, [string]$Build, [datetime]$Deadline) {
     $result = [IO.File]::ReadAllText($report, [Text.Encoding]::UTF8) | ConvertFrom-Json
     if (!$result.success -or $result.format -ne 'profile' -or $result.pid -ne $Game.Id -or
         $result.processBirth -ne $birth -or $result.assemblySha256 -ne $hash -or
-        !(Test-Path -LiteralPath $generated -PathType Leaf)) { throw "自动匹配结果校验失败：$report" }
+        !(Test-Path -LiteralPath $generated -PathType Leaf)) { throw "Automatic binding report validation failed: $report" }
     Assert-BindingGame $Game $birth
     if ((Get-BindingIdentity $Game $Build).Key -ne $identity.Key) {
-        throw '游戏资源在匹配期间发生变化，已停止加载；请完成更新后重试。'
+        throw 'Game resources changed during binding preparation; finish updating and retry.'
     }
     Publish-BindingProfile $generated (Join-Path $Build 'GF2ShoulderSurfing.bindings') $run
     Save-BindingCache $identity $generated
     $timer.Stop()
-    Write-Host "自动匹配成功：类型=$($result.counts.types) 字段=$($result.counts.fields) 方法=$($result.counts.methods)。DLL 无需重新编译。"
-    Write-Host ("采集和匹配总耗时 {0:F1} 秒。" -f $timer.Elapsed.TotalSeconds)
-    Write-Host "匹配报告：$report"
+    Write-Host "Bindings verified: types=$($result.counts.types) fields=$($result.counts.fields) methods=$($result.counts.methods). No DLL recompile required."
+    Write-Host ("Total capture + match time: {0:F1} s." -f $timer.Elapsed.TotalSeconds)
+    Write-Host "Match report: $report"
 }

@@ -3,14 +3,17 @@
 English-localized fork of [Kesunorin/GF2_Danger_Zone_Foray_ShoulderSurfing](https://github.com/Kesunorin/GF2_Danger_Zone_Foray_ShoulderSurfing), adding an over-the-shoulder third-person camera for *Girls' Frontline 2: Exilium* ("Danger Zone Foray" / 危区探遗).
 
 ## Fork Additions
-- Full **English F10 Settings UI** (`Camera`, `Aiming`, `Controls` tabs)
-- Custom game path configuration via `.env` (supports Bilibili CN client and multi-client setups alongside Steam/Global)
-- Antivirus/file-lock hardening (`GF2Loader.exe` + `Run-GameAndMod.cmd`)
+- Full **English F10 Settings UI** (`Camera`, `Aiming`, `Controls` tabs) and English Launcher/Attach diagnostics
+- **Zero-Code Multi-Client Support & GUI Server Picker:** Automatically detects **Steam Global** (HaoPlay `3308670` & Darkwinter `3347400`), **Bilibili CN**, and **Official Standalone** installations across all drives, with a built-in **Browse...** button for portable folders (no `.env` editing needed)
+- **Simultaneous Dual-Client Support:** Run Steam Global and Bilibili CN side-by-side at the same time with safe process selection and serialized binding attachment
+- **Pre-flight `GF.DarKov` (4.0+) Detection:** Pre-4.0 Global clients launch cleanly without DLL injection (zero 120s hang) and automatically enable shoulder-surfing once the 4.0 Danger Zone Foray update arrives
+- Antivirus/file-lock hardening (`GF2Loader.exe`, `Run-GameAndMod.cmd`, and `GameAOTLoader` cold-start protection)
 
 ## Quick Start (GitHub Releases — No Compiler Needed)
 1. Download the latest `GF2ShoulderSurfing-v*-EN.zip` from the **Releases** page and extract it.
-2. *(Optional)* If your game is installed in a custom location (such as Bilibili client), copy `.env.example` to `.env` and set `GF2_GAME_EXE` to your `GF2_Exilium.exe` path.
-3. Run **`Run-GameAndMod.cmd`** (launches game + attaches mod), **or** open the game yourself and run **`Attach-Mod.cmd`**.
+2. Double-click **`Run-GameAndMod.cmd`** (launches game + attaches mod), **or** open the game yourself and run **`Attach-Mod.cmd`**.
+   - If multiple clients (e.g., Steam Global + Bilibili CN) are installed or running, a graphical picker window pops up so you can click which server/process to launch or attach.
+   - If your game is in a portable unregistered folder, click **`Browse GF2_Exilium.exe...`** in the dialog once — your folder is saved automatically in `build/saved-clients.json`.
    - If Windows Defender flags `GF2Loader.exe` or `build/GF2ShoulderSurfing*.dll` as a false positive, exclude the extracted folder.
 
 ## Controls

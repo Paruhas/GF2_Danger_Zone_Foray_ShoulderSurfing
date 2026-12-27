@@ -1,4 +1,4 @@
-﻿param([int]$TimeoutSeconds = 180, [switch]$WaitOnFailure)
+﻿param([int]$TimeoutSeconds = 180, [switch]$WaitOnFailure, [string]$Client = '')
 $ErrorActionPreference = 'Stop'
 
 # Shared by the launcher, manual attach, build and package scripts.
@@ -7,17 +7,25 @@ function Get-ModRelease {
     if (!(Test-Path -LiteralPath (Join-Path (Join-Path $PSScriptRoot 'build') $loader)) -and (Test-Path -LiteralPath (Join-Path (Join-Path $PSScriptRoot 'build') 'GF2Attach.exe'))) {
         $loader = 'GF2Attach.exe'
     }
-    return [pscustomobject]@{ Version = '0.59.1'; Dll = 'GF2ShoulderSurfingV59.dll'; Loader = $loader }
+    return [pscustomobject]@{ Version = '0.59.1.1'; Dll = 'GF2ShoulderSurfingV59.dll'; Loader = $loader }
 }
 
 function Write-LauncherLog([string]$Message) {
-    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') $Message"
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') [PID=$PID] $Message"
     if ($script:LauncherLog) {
-        $previous = [IO.Path]::ChangeExtension($script:LauncherLog, 'previous.log')
-        if ((Test-Path -LiteralPath $script:LauncherLog) -and (Get-Item -LiteralPath $script:LauncherLog).Length -ge 1MB) {
-            Move-Item -LiteralPath $script:LauncherLog -Destination $previous -Force
+        $mutex = [Threading.Mutex]::new($false, 'Local\GF2ShoulderSurfing-LauncherLog')
+        $locked = $false
+        try {
+            try { $locked = $mutex.WaitOne(2000) } catch [Threading.AbandonedMutexException] { $locked = $true }
+            $previous = [IO.Path]::ChangeExtension($script:LauncherLog, 'previous.log')
+            if ((Test-Path -LiteralPath $script:LauncherLog) -and (Get-Item -LiteralPath $script:LauncherLog).Length -ge 1MB) {
+                Move-Item -LiteralPath $script:LauncherLog -Destination $previous -Force
+            }
+            [IO.File]::AppendAllText($script:LauncherLog, "$line`r`n", [Text.UTF8Encoding]::new($false))
+        } finally {
+            if ($locked) { $mutex.ReleaseMutex() }
+            $mutex.Dispose()
         }
-        [IO.File]::AppendAllText($script:LauncherLog, "$line`r`n", [Text.UTF8Encoding]::new($false))
     }
     Write-Host $Message
 }
@@ -37,8 +45,18 @@ function Import-LocalEnv([string]$Path = (Join-Path $PSScriptRoot '.env')) {
     }
 }
 
+$gameClientModule = Join-Path $PSScriptRoot 'GameClient.ps1'
+if (Test-Path -LiteralPath $gameClientModule -PathType Leaf) {
+    . $gameClientModule
+}
+
 function Get-InstalledGameExecutable {
     Import-LocalEnv
+    if (Get-Command Resolve-StartupGameClient -ErrorAction SilentlyContinue) {
+        $selected = Resolve-StartupGameClient -RequestedClient $Client
+        $script:ResolvedStartupClient = $selected
+        return $selected.Executable
+    }
     if (![string]::IsNullOrWhiteSpace($env:GF2_GAME_EXE)) {
         $configured = $env:GF2_GAME_EXE.Trim().Trim('"')
         if (Test-Path -LiteralPath $configured -PathType Leaf) { return $configured }
@@ -60,14 +78,15 @@ function Get-InstalledGameExecutable {
     foreach ($cand in $candidates) {
         if (Test-Path -LiteralPath $cand -PathType Leaf) { return $cand }
     }
-    throw 'Game not found (GF2_Exilium.exe). Copy .env.example to .env and set GF2_GAME_EXE, or launch the game manually and run Attach-Mod.cmd.'
+    throw 'Game not found (GF2_Exilium.exe). Run Run-GameAndMod.cmd to browse for your game folder, or launch the game manually and run Attach-Mod.cmd.'
 }
+$script:DefaultGetInstalledGameExecutable = (Get-Command Get-InstalledGameExecutable).ScriptBlock
 
 function Get-TargetGame([string]$Executable) {
     $matchingGames = @(Get-Process -Name GF2_Exilium -ErrorAction SilentlyContinue | Where-Object {
         try { [string]::Equals($_.Path, $Executable, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
     })
-    if ($matchingGames.Count -gt 1) { throw '检测到多个目标游戏进程，请只保留一个。' }
+    if ($matchingGames.Count -gt 1) { throw "Multiple GF2_Exilium processes are running from the same path ($Executable). Keep only one instance per client." }
     if ($matchingGames.Count -eq 1) { return $matchingGames[0] }
     return $null
 }
@@ -79,14 +98,14 @@ function Get-GameModModules($Game) {
 function Wait-GameReady($Game, [datetime]$Deadline) {
     while ((Get-Date) -lt $Deadline) {
         $Game.Refresh()
-        if ($Game.HasExited) { throw '游戏在等待期间退出。' }
+        if ($Game.HasExited) { throw 'Game exited while waiting for startup.' }
         $modules = @($Game.Modules | ForEach-Object ModuleName)
         $age = ((Get-Date) - $Game.StartTime).TotalSeconds
         if ($modules -contains 'GameAssembly.dll' -and $modules -contains 'UnityPlayer.dll' -and
             $Game.MainWindowHandle -ne [IntPtr]::Zero -and $age -ge 10) { return }
         Start-Sleep -Milliseconds 500
     }
-    throw '等待游戏启动超时。请确认游戏能正常启动。'
+    throw 'Timed out waiting for game startup. Confirm the game can start normally.'
 }
 
 # Read only bytes appended after this loading attempt. Old READY messages may
@@ -117,64 +136,122 @@ function Get-ModInitializationState([string]$Text, [int]$GameId) {
 function Wait-ModReady($Game, [string]$LogPath, [long]$Offset, [datetime]$Deadline) {
     while ((Get-Date) -lt $Deadline) {
         $Game.Refresh()
-        if ($Game.HasExited) { throw '游戏在模组初始化期间退出。请保留运行日志。' }
+        if ($Game.HasExited) { throw 'Game exited during mod initialization. Keep the build directory logs for inspection.' }
         $text = Read-AppendedModLog $LogPath $Offset
         $state = Get-ModInitializationState $text $Game.Id
-        if ($state -eq 'failed') { throw "模组初始化失败，请查看：$LogPath" }
+        if ($state -eq 'failed') { throw "Mod initialization failed. Check log: $LogPath" }
         if ($state -eq 'ready') { return }
         Start-Sleep -Milliseconds 250
     }
-    throw "等待模组 READY 超时。请查看 $LogPath，确认登录或资源更新已完成；不要重复加载。"
+    throw "Timed out waiting for mod READY. Check $LogPath and ensure login/resource updates have completed; do not re-inject."
 }
 
 function Invoke-ModAttach([int]$GameId, [int]$WaitSeconds = 180) {
     & (Join-Path $PSScriptRoot 'Attach-Mod.ps1') -GamePid $GameId -TimeoutSeconds $WaitSeconds | ForEach-Object { Write-LauncherLog ([string]$_) }
-    if (!$?) { throw '加载脚本失败。' }
+    if (!$?) { throw 'Attach-Mod.ps1 execution failed.' }
 }
 
 function Invoke-OneClickStartup {
     $script:LauncherLog = Join-Path $PSScriptRoot 'build/GF2ShoulderSurfing-launcher.log'
+    $script:ResolvedStartupClient = $null
     try {
         $build = Join-Path $PSScriptRoot 'build'
-        if (!(Test-Path -LiteralPath $build -PathType Container)) { throw '缺少 build 目录，请先解压完整发布包或编译。' }
-        Write-LauncherLog '开始一键启动。'
+        if (!(Test-Path -LiteralPath $build -PathType Container)) { throw 'Missing build directory. Extract the full release archive or run Build.ps1 first.' }
+        Write-LauncherLog 'Starting one-click launcher.'
         $release = Get-ModRelease
         $dll = Join-Path $build $release.Dll
         $loader = Join-Path $build $release.Loader
-        if (!(Test-Path -LiteralPath $dll) -or !(Test-Path -LiteralPath $loader)) { throw '缺少模组 DLL 或加载器，请使用完整发布包。' }
+        if (!(Test-Path -LiteralPath $dll) -or !(Test-Path -LiteralPath $loader)) { throw 'Missing mod DLL or loader binary in build directory. Use the full release package.' }
+        $usingDefaultResolver = ((Get-Command Get-InstalledGameExecutable).ScriptBlock -eq $script:DefaultGetInstalledGameExecutable)
         $executable = Get-InstalledGameExecutable
-        Write-LauncherLog "版本=$($release.Version) 游戏=$executable"
-        Write-LauncherLog '首次加载前自动采集和语义匹配；加载后校验接口、ABI 和全部绑定，以当前进程 READY 为准。'
-        $game = Get-TargetGame $executable
-        if (!$game) {
-            Write-LauncherLog '正在启动游戏……'
-            # The game is an interactive application the user explicitly wants
-            # to open; no visible helper or service is launched.
-            $game = Start-Process -FilePath $executable -WorkingDirectory (Split-Path -Parent $executable) -PassThru
-        } else { Write-LauncherLog "复用已运行游戏 PID=$($game.Id)。" }
+        $selectedClient = $script:ResolvedStartupClient
+        if (!$selectedClient) {
+            $selectedClient = [pscustomobject]@{
+                Id = 'custom'; Label = 'Game Client'; Executable = $executable
+                SteamAppId = ''; SteamExe = ''; ClientVersion = 'Unknown'; DarKovState = 'Unknown'
+            }
+        }
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-        Wait-GameReady $game $deadline
+        Write-LauncherLog "Version=$($release.Version) Client=$($selectedClient.Label) Game=$executable"
+        Write-LauncherLog 'Automatic semantic matching on first load; validates runtime APIs, ABI, and all bindings for the target PID.'
+        $game = Get-TargetGame $executable
+        $freshLaunch = $false
+        if (!$game) {
+            Write-LauncherLog "Launching $($selectedClient.Label)..."
+            $freshLaunch = $true
+            if ($usingDefaultResolver -and $selectedClient.SteamAppId -and (Get-Command Start-GameClientProcess -ErrorAction SilentlyContinue)) {
+                $game = Start-GameClientProcess $selectedClient $deadline
+            } else {
+                # The game is an interactive application the user explicitly wants
+                # to open; no visible helper or service is launched.
+                $game = Start-Process -FilePath $executable -WorkingDirectory (Split-Path -Parent $executable) -PassThru
+            }
+        } else {
+            Write-LauncherLog "Reusing running game process PID=$($game.Id)."
+        }
+
+        try {
+            Wait-GameReady $game $deadline
+        } catch {
+            if ($freshLaunch) {
+                $respawnDeadline = (Get-Date).AddSeconds(8)
+                $respawned = $null
+                while ((Get-Date) -lt $respawnDeadline -and !$respawned) {
+                    Start-Sleep -Milliseconds 500
+                    $respawned = Get-TargetGame $executable
+                    if ($respawned -and $respawned.Id -eq $game.Id) { $respawned = $null }
+                }
+                if ($respawned) {
+                    Write-LauncherLog "Detected launcher/Steam process handoff to PID=$($respawned.Id); continuing wait..."
+                    $game = $respawned
+                    Wait-GameReady $game $deadline
+                } else {
+                    throw
+                }
+            } else {
+                throw
+            }
+        }
+
+        $darKovState = $selectedClient.DarKovState
+        $clientVersion = $selectedClient.ClientVersion
+        if ($usingDefaultResolver -and (Get-Command Get-ClientResourceInfo -ErrorAction SilentlyContinue)) {
+            $liveRes = Get-ClientResourceInfo $executable
+            $darKovState = $liveRes.DarKovState
+            $clientVersion = $liveRes.ClientVersion
+        }
+        if ($darKovState -eq 'Unsupported') {
+            Write-LauncherLog "LAUNCHED (NO MOD): $($selectedClient.Label) (PID=$($game.Id), version=$clientVersion) started normally."
+            Write-LauncherLog "SKIPPED MOD INJECTION: Client version $clientVersion does not include Danger Zone Foray (GF.DarKov 4.0+) yet. Once this server updates to 4.0+, mod injection will activate automatically."
+            if ($WaitOnFailure) { Start-Sleep -Seconds 4 }
+            return 0
+        }
+
         $loaded = @(Get-GameModModules $game)
-        if ($loaded | Where-Object { $_.ModuleName -ne $release.Dll }) { throw '游戏已加载其他版本，请正常退出并重启后再执行。' }
+        if ($loaded | Where-Object { $_.ModuleName -ne $release.Dll }) { throw 'Another mod version is already loaded in this game process. Exit and restart the game first.' }
         $logPath = [IO.Path]::ChangeExtension($dll, '.log')
         [long]$offset = 0
         if ($loaded.Count) {
-            if ([IO.Path]::GetFullPath($loaded[0].FileName) -ne [IO.Path]::GetFullPath($dll)) { throw '相同名称模组已从另一目录加载，请重启游戏。' }
+            if ([IO.Path]::GetFullPath($loaded[0].FileName) -ne [IO.Path]::GetFullPath($dll)) { throw 'The same mod DLL name is already loaded from another folder. Restart the game first.' }
             # Already loaded: check its READY for the current process instead
             # of increasing LoadLibrary reference counts or resetting camera.
-            Write-LauncherLog '当前模组已加载，检查初始化状态。'
+            Write-LauncherLog 'Mod is already loaded in this process; verifying initialization status.'
         } else {
             if (Test-Path -LiteralPath $logPath) { $offset = (Get-Item -LiteralPath $logPath).Length }
-            Write-LauncherLog "开始加载 $($release.Dll)，PID=$($game.Id)。"
+            Write-LauncherLog "Attaching $($release.Dll) to PID=$($game.Id)..."
             Invoke-ModAttach $game.Id ([Math]::Max(1, [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)))
         }
         Wait-ModReady $game $logPath $offset $deadline
-        Write-LauncherLog "SUCCESS：模组 READY，PID=$($game.Id)。F7 开启肩视角，F10 设置。"
+        Write-LauncherLog "SUCCESS: Mod READY for PID=$($game.Id). Press F7 for shoulder view, F10 for settings."
         return 0
     } catch {
-        $message = "FAILED：$($_.Exception.Message)"
+        if ($_.Exception.Message -match 'Selection cancelled by user') {
+            try { Write-LauncherLog 'CANCELLED: Client selection cancelled by user.' } catch {}
+            return 1
+        }
+        $message = "FAILED: $($_.Exception.Message)"
         try { Write-LauncherLog $message } catch { Write-Host $message }
-        if ($WaitOnFailure) { [void](Read-Host '启动失败；按回车关闭此窗口，日志保存在 build 目录') }
+        if ($WaitOnFailure) { [void](Read-Host 'Startup failed; press Enter to close this window (logs saved in build directory)') }
         return 1
     }
 }

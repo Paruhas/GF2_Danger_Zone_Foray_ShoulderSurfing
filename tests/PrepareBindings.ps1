@@ -125,7 +125,19 @@ try {
     } finally {
         if($null -ne $script:ExclusiveLock){$script:ExclusiveLock.Dispose();$script:ExclusiveLock=$null}
     }
-    Write-Host 'Automatic preparation: newest resource, delayed/locked Codes quiet-window recovery, capture/report process identity, transactional backup, ambiguity/resource-change/restart/already-loaded rejection passed; no game calls.'
+    $pre40Bytes = New-Object byte[] 128
+    $pre40Bytes[0] = 0x4D; $pre40Bytes[1] = 0x5A
+    [Text.Encoding]::ASCII.GetBytes('DarkSpace.DarkGameRoot.OnlyPre40').CopyTo($pre40Bytes, 16)
+    [IO.File]::WriteAllBytes($delayedAssembly, $pre40Bytes)
+    $callsBeforePre40 = $script:CollectorCalls
+    $pre40Rejected = $false
+    try {
+        Prepare-ModBindings $delayedGame $build ((Get-Date).AddSeconds(5))
+    } catch {
+        if ($_.Exception.Message -match 'GF\.DarKov') { $pre40Rejected = $true }
+    }
+    Assert ($pre40Rejected -and $script:CollectorCalls -eq $callsBeforePre40) 'Pre-4.0 PE assembly without GF.DarKov was not rejected before collector injection'
+    Write-Host 'Automatic preparation: newest resource, delayed/locked Codes quiet-window recovery, pre-4.0 DarKov guard, capture/report process identity, transactional backup, ambiguity/resource-change/restart/already-loaded rejection passed; no game calls.'
 } finally {
     $resolved=[IO.Path]::GetFullPath($root)
     Assert ($resolved.StartsWith([IO.Path]::GetFullPath((Join-Path $project '.cache'))+[IO.Path]::DirectorySeparatorChar)) 'Test cleanup escaped cache'

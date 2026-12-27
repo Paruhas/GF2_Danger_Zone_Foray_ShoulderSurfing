@@ -72,7 +72,7 @@ function Save-BindingCache($Identity, [string]$Profile) {
         [IO.File]::WriteAllText($manifest,($info | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
         Move-Item -LiteralPath $pending -Destination (Join-Path $Identity.Cache 'profile.bindings') -Force
         Move-Item -LiteralPath $manifest -Destination (Join-Path $Identity.Cache 'manifest.json') -Force
-    } catch { Write-Host '绑定缓存未保存；下次仍会完整匹配。' }
+    } catch { Write-Host 'Binding cache could not be saved; full matching will run next time.' }
 }
 
 function Read-CachedBindingVerification([string]$Metadata, [int]$GameId, [long]$Birth, [string]$Hash) {
